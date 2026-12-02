@@ -78,13 +78,13 @@ export default function LoginPage() {
           {/* Top Brand Logo & Name (No black border, transparent logo) */}
           <div>
             <div className="flex items-center gap-3">
-              <div className="relative w-10 h-10 shrink-0 flex items-center justify-center">
+              <div className="relative w-11 h-11 shrink-0 flex items-center justify-center">
                 <Image
                   src="/logo.png"
                   alt="Vertexia Logo"
-                  width={40}
-                  height={40}
-                  className="object-contain w-full h-full"
+                  width={44}
+                  height={44}
+                  className="object-contain w-full h-full drop-shadow-[0_1px_3px_rgba(15,23,42,0.55)]"
                   priority
                 />
               </div>
