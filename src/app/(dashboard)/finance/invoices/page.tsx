@@ -35,6 +35,15 @@ export default function InvoicesPage() {
   const searchParams = useSearchParams();
   const [invoices, setInvoices] = useState<any[]>([]);
   const [clients, setClients] = useState<any[]>([]);
+  const [summary, setSummary] = useState({
+    totalInvoiced: 0,
+    cashReceived: 0,
+    paidInvoicesAmount: 0,
+    outstanding: 0,
+    activeInvoicesCount: 0,
+    paidInvoicesCount: 0,
+    pendingInvoicesCount: 0,
+  });
   const [loading, setLoading] = useState(true);
 
   const [search, setSearch] = useState("");
@@ -69,6 +78,7 @@ export default function InvoicesPage() {
         const data = await res.json();
         setInvoices(data.invoices || []);
         setClients(data.clients || []);
+        if (data.summary) setSummary(data.summary);
         if (data.clients?.length > 0 && !clientId) {
           setClientId(data.clients[0].id);
         }
@@ -175,6 +185,60 @@ export default function InvoicesPage() {
           <Plus className="w-3.5 h-3.5" />
           <span>New Invoice</span>
         </Button>
+      </div>
+
+      {/* Invoices Summary KPIs */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white p-5 rounded-lg border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Total Invoiced
+            </span>
+            <div className="p-2 rounded-md bg-blue-50 text-blue-600">
+              <Receipt className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-2.5 text-2xl font-bold font-heading text-slate-900 font-mono">
+            {formatPKR(summary.totalInvoiced)}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            Across {summary.activeInvoicesCount} active invoice{summary.activeInvoicesCount === 1 ? "" : "s"}
+          </p>
+        </div>
+
+        <div className="bg-white p-5 rounded-lg border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Amount Received (Paid)
+            </span>
+            <div className="p-2 rounded-md bg-emerald-50 text-emerald-600">
+              <CheckCircle2 className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-2.5 text-2xl font-bold font-heading text-emerald-700 font-mono">
+            {formatPKR(summary.paidInvoicesAmount)}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            Collected from {summary.paidInvoicesCount} paid invoice{summary.paidInvoicesCount === 1 ? "" : "s"}
+          </p>
+        </div>
+
+        <div className="bg-white p-5 rounded-lg border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Pending / Balance Due
+            </span>
+            <div className="p-2 rounded-md bg-rose-50 text-rose-600">
+              <AlertCircle className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-2.5 text-2xl font-bold font-heading text-rose-600 font-mono">
+            {formatPKR(summary.outstanding)}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            To collect from {summary.pendingInvoicesCount} pending invoice{summary.pendingInvoicesCount === 1 ? "" : "s"}
+          </p>
+        </div>
       </div>
 
       {/* Filter and Search Bar */}

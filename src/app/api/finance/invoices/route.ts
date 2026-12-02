@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { logActivity } from "@/lib/activity";
 import { logAudit } from "@/lib/audit";
+import { computeFinanceMetrics } from "@/lib/finance-metrics";
 
 export async function GET(req: Request) {
   try {
@@ -24,23 +25,43 @@ export async function GET(req: Request) {
       ];
     }
 
-    const invoices = await prisma.invoice.findMany({
-      where,
-      orderBy: { issueDate: "desc" },
-      include: {
-        client: { select: { id: true, clientCode: true, businessName: true, phone: true } },
-        items: true,
-        allocations: {
-          include: { payment: true },
+    const [invoices, allInvoices, allPayments, clients] = await Promise.all([
+      prisma.invoice.findMany({
+        where,
+        orderBy: { issueDate: "desc" },
+        include: {
+          client: { select: { id: true, clientCode: true, businessName: true, phone: true } },
+          items: true,
+          allocations: {
+            include: { payment: true },
+          },
         },
-      },
-    });
+      }),
+      prisma.invoice.findMany({
+        select: {
+          id: true,
+          invoiceNumber: true,
+          issueDate: true,
+          totalAmount: true,
+          paidAmount: true,
+          status: true,
+          client: { select: { businessName: true } },
+          allocations: {
+            include: { payment: { select: { status: true } } },
+          },
+        },
+      }),
+      prisma.payment.findMany({
+        select: { id: true, amount: true, status: true },
+      }),
+      prisma.client.findMany({
+        select: { id: true, clientCode: true, businessName: true },
+      }),
+    ]);
 
-    const clients = await prisma.client.findMany({
-      select: { id: true, clientCode: true, businessName: true },
-    });
+    const summary = computeFinanceMetrics(allInvoices, allPayments);
 
-    return NextResponse.json({ invoices, clients });
+    return NextResponse.json({ invoices, clients, summary });
   } catch (err: any) {
     console.error("GET /api/finance/invoices error:", err);
     return NextResponse.json({ error: "Failed to fetch invoices" }, { status: 500 });
@@ -90,10 +111,15 @@ export async function POST(req: Request) {
     const tx = Math.max(0, Number(tax) || 0);
     const totalAmount = Math.max(0, subtotal - disc + tx);
 
-    // Generate invoice number: INV-2026-001 + count
+    // Generate guaranteed-unique invoice number: INV-2026-001 + seq
     const year = new Date().getFullYear();
     const count = await prisma.invoice.count();
-    const invoiceNumber = `INV-${year}-${String(count + 1).padStart(3, "0")}`;
+    let seq = count + 1;
+    let invoiceNumber = `INV-${year}-${String(seq).padStart(3, "0")}`;
+    while (await prisma.invoice.findUnique({ where: { invoiceNumber }, select: { id: true } })) {
+      seq += 1;
+      invoiceNumber = `INV-${year}-${String(seq).padStart(3, "0")}`;
+    }
 
     const calculatedDueDate = dueDate ? new Date(dueDate) : new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
 

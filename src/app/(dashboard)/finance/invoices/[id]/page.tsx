@@ -115,10 +115,11 @@ export default function InvoiceDetailPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          clientId: invoice.clientId || invoice.client?.id,
           invoiceId: invoice.id,
           amount: Number(payAmount),
           paymentMethod: payMethod,
-          referenceNumber: payRef,
+          referenceNo: payRef,
           notes: payNotes,
         }),
       });

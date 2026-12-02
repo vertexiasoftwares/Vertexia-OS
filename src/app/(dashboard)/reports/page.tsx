@@ -1,6 +1,7 @@
 import React from "react";
 import prisma from "@/lib/prisma";
 import { formatPKR, formatDate } from "@/lib/utils";
+import { computeFinanceMetrics } from "@/lib/finance-metrics";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/badge";
 import {
@@ -30,7 +31,12 @@ export default async function ReportsPage() {
     tickets,
   ] = await Promise.all([
     prisma.payment.findMany({ where: { status: "COMPLETED" } }),
-    prisma.invoice.findMany(),
+    prisma.invoice.findMany({
+      include: {
+        client: { select: { businessName: true } },
+        allocations: { include: { payment: { select: { status: true } } } },
+      },
+    }),
     prisma.expense.findMany({ include: { category: true } }),
     prisma.client.findMany({ include: { installations: true } }),
     prisma.lead.findMany({ include: { source: true } }),
@@ -39,13 +45,7 @@ export default async function ReportsPage() {
     prisma.ticket.findMany(),
   ]);
 
-  const cashReceived = payments.reduce((acc, p) => acc + p.amount, 0);
-  const totalInvoiced = invoices
-    .filter((i) => i.status !== "CANCELLED")
-    .reduce((acc, i) => acc + i.totalAmount, 0);
-  const outstanding = invoices
-    .filter((i) => i.status !== "CANCELLED" && i.status !== "PAID")
-    .reduce((acc, i) => acc + Math.max(0, i.totalAmount - i.paidAmount), 0);
+  const { cashReceived, totalInvoiced, outstanding } = computeFinanceMetrics(invoices, payments);
   const totalExpenses = expenses.reduce((acc, e) => acc + e.amount, 0);
 
   // Group leads by source

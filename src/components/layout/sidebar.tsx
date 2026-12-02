@@ -152,7 +152,7 @@ export function Sidebar({
                     alt="Vertexia OS Logo"
                     width={32}
                     height={32}
-                    className="object-contain w-full h-full"
+                    className="object-contain w-full h-full drop-shadow-[0_0_6px_rgba(255,255,255,0.22)]"
                     priority
                   />
                 </div>
@@ -185,7 +185,7 @@ export function Sidebar({
                   alt="Vertexia OS Logo"
                   width={32}
                   height={32}
-                  className="object-contain w-full h-full"
+                  className="object-contain w-full h-full drop-shadow-[0_0_6px_rgba(255,255,255,0.22)]"
                   priority
                 />
               </Link>

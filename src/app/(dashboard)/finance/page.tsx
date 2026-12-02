@@ -2,6 +2,7 @@ import React from "react";
 import prisma from "@/lib/prisma";
 import Link from "next/link";
 import { formatPKR, formatDate } from "@/lib/utils";
+import { computeFinanceMetrics } from "@/lib/finance-metrics";
 import { StatCard } from "@/components/ui/stat-card";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/badge";
@@ -30,7 +31,12 @@ export default async function FinanceDashboardPage() {
     }),
     prisma.invoice.findMany({
       orderBy: { issueDate: "desc" },
-      include: { client: { select: { businessName: true } } },
+      include: {
+        client: { select: { businessName: true } },
+        allocations: {
+          include: { payment: { select: { status: true } } },
+        },
+      },
     }),
     prisma.expense.findMany({
       orderBy: { date: "desc" },
@@ -41,17 +47,15 @@ export default async function FinanceDashboardPage() {
     }),
   ]);
 
-  const cashReceived = payments
-    .filter((p) => p.status === "COMPLETED")
-    .reduce((acc, p) => acc + p.amount, 0);
-
-  const totalInvoiced = invoices
-    .filter((i) => i.status !== "CANCELLED")
-    .reduce((acc, i) => acc + i.totalAmount, 0);
-
-  const outstanding = invoices
-    .filter((i) => i.status !== "CANCELLED" && i.status !== "PAID")
-    .reduce((acc, i) => acc + Math.max(0, i.totalAmount - i.paidAmount), 0);
+  const {
+    cashReceived,
+    totalInvoiced,
+    outstanding,
+    activeInvoicesCount,
+    paidInvoicesCount,
+    pendingInvoicesCount,
+    directSettledInvoices,
+  } = computeFinanceMetrics(invoices, payments);
 
   const totalExpenses = expenses.reduce((acc, e) => acc + e.amount, 0);
   const netCashFlow = cashReceived - totalExpenses;
@@ -90,14 +94,14 @@ export default async function FinanceDashboardPage() {
         <StatCard
           title="Cash Received"
           value={formatPKR(cashReceived)}
-          subtitle="Realized cash in bank/cash"
+          subtitle={`${paidInvoicesCount} paid invoice${paidInvoicesCount === 1 ? "" : "s"} & receipts`}
           icon={DollarSign}
           colorClass="text-emerald-600 bg-emerald-50"
         />
         <StatCard
           title="Total Invoiced"
           value={formatPKR(totalInvoiced)}
-          subtitle="All finalized billings"
+          subtitle={`Across ${activeInvoicesCount} active invoice${activeInvoicesCount === 1 ? "" : "s"}`}
           icon={CreditCard}
           href="/finance/invoices"
           colorClass="text-blue-600 bg-blue-50"
@@ -105,7 +109,7 @@ export default async function FinanceDashboardPage() {
         <StatCard
           title="Outstanding Balance"
           value={formatPKR(outstanding)}
-          subtitle="Uncollected receivables"
+          subtitle={`${pendingInvoicesCount} pending receivable${pendingInvoicesCount === 1 ? "" : "s"}`}
           icon={AlertCircle}
           href="/finance/invoices"
           colorClass="text-rose-600 bg-rose-50"
@@ -141,7 +145,7 @@ export default async function FinanceDashboardPage() {
               <span className="text-xs font-semibold text-slate-400">PKR Currency</span>
             </CardHeader>
             <CardContent className="p-0">
-              {payments.length === 0 ? (
+              {payments.length === 0 && directSettledInvoices.length === 0 ? (
                 <div className="p-6">
                   <EmptyState
                     title="No Cash Payments Recorded"
@@ -153,7 +157,7 @@ export default async function FinanceDashboardPage() {
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-semibold">
                       <tr>
-                        <th className="py-2.5 px-4">Payment Code</th>
+                        <th className="py-2.5 px-4">Reference / Code</th>
                         <th className="py-2.5 px-4">Client</th>
                         <th className="py-2.5 px-4">Method</th>
                         <th className="py-2.5 px-4">Date</th>
@@ -173,6 +177,25 @@ export default async function FinanceDashboardPage() {
                           <td className="py-2.5 px-4 text-slate-500">{formatDate(p.paymentDate)}</td>
                           <td className="py-2.5 px-4 text-right font-bold text-emerald-700 font-mono">
                             {formatPKR(p.amount)}
+                          </td>
+                        </tr>
+                      ))}
+                      {directSettledInvoices.map((inv) => (
+                        <tr key={`inv-${inv.id}`} className="hover:bg-slate-50">
+                          <td className="py-2.5 px-4 font-mono font-bold text-slate-700">
+                            <Link href={`/finance/invoices/${inv.id}`} className="hover:text-blue-600">
+                              {inv.invoiceNumber}
+                            </Link>
+                          </td>
+                          <td className="py-2.5 px-4 font-semibold text-slate-800">{inv.businessName}</td>
+                          <td className="py-2.5 px-4 text-slate-600">
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
+                              PAID INVOICE
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-4 text-slate-500">{formatDate(inv.issueDate)}</td>
+                          <td className="py-2.5 px-4 text-right font-bold text-emerald-700 font-mono">
+                            {formatPKR(inv.amount)}
                           </td>
                         </tr>
                       ))}

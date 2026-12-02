@@ -46,33 +46,70 @@ export async function POST(req: Request) {
       amount,
       paymentMethod = "BANK_TRANSFER",
       referenceNo,
+      referenceNumber,
       notes,
     } = body;
 
     const paymentAmount = Number(amount);
-    if (!clientId || !paymentAmount || paymentAmount <= 0) {
+    if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) {
+      return NextResponse.json({ error: "Valid payment amount is required" }, { status: 400 });
+    }
+
+    // Resolve clientId from invoiceId if caller omitted clientId
+    let resolvedClientId = clientId as string | undefined;
+    let targetInvoice: any = null;
+
+    if (invoiceId) {
+      targetInvoice = await prisma.invoice.findUnique({ where: { id: invoiceId } });
+      if (!targetInvoice) {
+        return NextResponse.json({ error: "Target invoice not found" }, { status: 404 });
+      }
+      if (!resolvedClientId) {
+        resolvedClientId = targetInvoice.clientId;
+      }
+      const remaining = Math.max(0, targetInvoice.totalAmount - targetInvoice.paidAmount);
+      if (remaining <= 0) {
+        return NextResponse.json({ error: "This invoice is already fully paid" }, { status: 400 });
+      }
+      if (paymentAmount > remaining + 0.01) {
+        return NextResponse.json(
+          { error: `Payment amount exceeds remaining balance of PKR ${remaining.toLocaleString()}` },
+          { status: 400 }
+        );
+      }
+    }
+
+    if (!resolvedClientId) {
       return NextResponse.json({ error: "Client and valid payment amount are required" }, { status: 400 });
     }
 
-    const client = await prisma.client.findUnique({ where: { id: clientId } });
+    const client = await prisma.client.findUnique({ where: { id: resolvedClientId } });
     if (!client) return NextResponse.json({ error: "Client not found" }, { status: 404 });
 
+    // Generate guaranteed-unique payment code
     const count = await prisma.payment.count();
-    const paymentCode = `PAY-${7001 + count}`;
+    let seq = 7001 + count;
+    let paymentCode = `PAY-${seq}`;
+    while (await prisma.payment.findUnique({ where: { paymentCode }, select: { id: true } })) {
+      seq += 1;
+      paymentCode = `PAY-${seq}`;
+    }
+
+    const resolvedReferenceNo = (referenceNo ?? referenceNumber ?? "")?.trim() || null;
 
     // Perform database transaction for atomic payment and invoice balance update
     const result = await prisma.$transaction(async (tx) => {
       const payment = await tx.payment.create({
         data: {
           paymentCode,
-          clientId,
+          clientId: resolvedClientId,
           amount: paymentAmount,
           currency: "PKR",
           paymentMethod,
-          referenceNo,
+          referenceNo: resolvedReferenceNo,
           receivedBy: user.name,
           status: "COMPLETED",
-          notes,
+          notes: notes?.trim() || null,
         },
       });
 
@@ -88,7 +125,7 @@ export async function POST(req: Request) {
             },
           });
 
-          const newPaidAmount = invoice.paidAmount + paymentAmount;
+          const newPaidAmount = Math.min(invoice.totalAmount, invoice.paidAmount + paymentAmount);
           let newStatus = invoice.status;
           if (newPaidAmount >= invoice.totalAmount) {
             newStatus = "PAID";
@@ -114,7 +151,7 @@ export async function POST(req: Request) {
       userName: user.name,
       module: "PAYMENT",
       event: "PAYMENT_RECORDED",
-      clientId,
+      clientId: resolvedClientId,
       recordId: result.id,
       description: `Recorded payment ${result.paymentCode} of PKR ${paymentAmount.toLocaleString()} via ${paymentMethod} from ${client.businessName}.`,
     });
